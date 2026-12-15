@@ -17,7 +17,53 @@ keyword search.
 
 ## Results
 
-<!-- RESULTS -->
+Measured on [BEIR SciFact](https://github.com/beir-cellar/beir) (5,183 scientific abstracts,
+300 test queries with expert relevance labels) by the [Retrieval eval](.github/workflows/eval.yml)
+workflow, through the production pipeline: same parser, chunker, embedder and SQL. Local CPU
+models: `bge-small-en-v1.5` embeddings, `ms-marco-MiniLM-L-6-v2` cross-encoder. Latency is
+per query on a standard GitHub Actions runner, Postgres in the same job.
+
+| Chunking | Retrieval | recall@5 | recall@10 | recall@20 | MRR@10 | nDCG@10 | p50 ms | p95 ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| structure | BM25 (SQL) | 0.758 | 0.822 | 0.856 | 0.646 | 0.684 | 192 | 756 |
+| structure | vector (HNSW) | 0.772 | 0.852 | 0.884 | 0.691 | 0.726 | 11 | 15 |
+| structure | hybrid (RRF) | 0.803 | 0.849 | 0.910 | 0.702 | 0.736 | 479 | 1373 |
+| structure | hybrid + rerank | 0.774 | 0.841 | 0.885 | 0.679 | 0.712 | 1854 | 2940 |
+| recursive | BM25 (SQL) | 0.757 | 0.815 | 0.855 | 0.646 | 0.682 | 474 | 1324 |
+| recursive | vector (HNSW) | 0.774 | 0.852 | 0.881 | 0.689 | 0.724 | 12 | 16 |
+| **recursive** | **hybrid (RRF)** | **0.804** | **0.862** | **0.910** | **0.708** | **0.742** | **482** | **1357** |
+| recursive | hybrid + rerank | 0.784 | 0.839 | 0.888 | 0.683 | 0.715 | 1891 | 2949 |
+| fixed | BM25 (SQL) | 0.753 | 0.819 | 0.860 | 0.650 | 0.686 | 96 | 490 |
+| fixed | vector (HNSW) | 0.778 | 0.844 | 0.876 | 0.696 | 0.728 | 13 | 18 |
+| fixed | hybrid (RRF) | 0.801 | 0.865 | 0.915 | 0.704 | 0.738 | 102 | 157 |
+| fixed | hybrid + rerank | 0.780 | 0.836 | 0.888 | 0.685 | 0.715 | 1606 | 1860 |
+| semantic | BM25 (SQL) | 0.751 | 0.814 | 0.855 | 0.647 | 0.682 | 94 | 688 |
+| semantic | vector (HNSW) | 0.777 | 0.830 | 0.876 | 0.679 | 0.712 | 16 | 22 |
+| semantic | hybrid (RRF) | 0.801 | 0.865 | 0.914 | 0.688 | 0.726 | 101 | 156 |
+| semantic | hybrid + rerank | 0.785 | 0.847 | 0.886 | 0.682 | 0.715 | 1391 | 1665 |
+
+What the numbers say:
+
+- **Hybrid wins under every chunking strategy.** RRF fusion beats both retrievers on
+  nDCG@10 (best 0.742, +6 points over BM25 and +1.8 over vector) and lifts recall@20 to
+  0.91, which is what matters when 8 to 20 chunks go into the prompt.
+- **The general-purpose reranker hurts on this domain** (about -2.5 nDCG@10 against hybrid)
+  while adding 1.3 to 1.8 s per query on CPU. MS MARCO cross-encoders are trained on web
+  search questions; SciFact queries are scientific claims. Reranking is a per-corpus
+  decision, which is why it is a measured, per-request option rather than an assumption.
+  Next candidates: `bge-reranker-base`, or the `llm` reranker through the gateway.
+- **Chunking matters little for abstracts, except semantic chunking.** Abstracts are ~250
+  words, so structure, recursive and fixed chunking land within 0.006 nDCG of each other.
+  Semantic chunking cuts them into 42% more, smaller chunks (13,485 vs ~9,500), and vector
+  search loses 1.4 points: on short texts, extra splitting removes context. The strategies
+  are expected to separate on long structured documents; that benchmark is on the roadmap.
+- **BM25 latency is the cost of exact scoring.** The SQL visits every chunk that shares a
+  term with the query, and SciFact queries are long claims; p50 ranges from ~95 ms to
+  ~480 ms depending on cache state. The upgrade path (top-k pruning with WAND, e.g.
+  `pg_search`) is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Vector search is 11-16 ms.
+
+Raw report: [evals/results/scifact.md](evals/results/scifact.md). Reproduce with `make eval`;
+query-rewriting runs (multi-query, HyDE) are added when the workflow has an LLM key secret.
 
 ## Highlights
 
@@ -32,8 +78,9 @@ keyword search.
 - **Chunking strategies you can measure.** `structure` (default), `recursive`, `fixed` and
   `semantic` (embedding-similarity breakpoints) share one interface and one token budget,
   and the eval compares them on the same queries.
-- **Two-stage retrieval.** 50 candidates per retriever for recall, then a local
-  cross-encoder (`ms-marco-MiniLM-L-6-v2`, ONNX on CPU) reorders the top 30 for precision.
+- **Two-stage retrieval, measured.** 50 candidates per retriever for recall, then an optional
+  local cross-encoder (`ms-marco-MiniLM-L-6-v2`, ONNX on CPU) or an LLM grader reorders the
+  top 30. The benchmark shows where it helps and where it does not (see Results).
 - **Query rewriting.** Follow-ups are condensed against chat history; multi-query
   expansion and HyDE are one flag away, and every rewrite falls back to the original query
   if the LLM fails.
