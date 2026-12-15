@@ -334,7 +334,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.168.1" },
     { name = "fastembed", marker = "extra == 'local'", specifier = ">=0.10.0" },
     { name = "httpx", specifier = ">=0.29.0" },
-    { name = "llm-gateway", git = "https://github.com/mobinghaderin/LLM-Gateway?rev=55521112268d9fe521890f304ab6d6a77c2d1072" },
+    { name = "llm-gateway", git = "https://github.com/mobinghaderin/LLM-Gateway?rev=9cc821a2220fe143afcea8c613c551318c637622" },
     { name = "numpy", specifier = ">=2.5.0" },
     { name = "pgvector", specifier = ">=0.5.1" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
@@ -743,7 +743,7 @@ wheels = [
 [[package]]
 name = "llm-gateway"
 version = "0.1.0"
-source = { git = "https://github.com/mobinghaderin/LLM-Gateway?rev=55521112268d9fe521890f304ab6d6a77c2d1072#55521112268d9fe521890f304ab6d6a77c2d1072" }
+source = { git = "https://github.com/mobinghaderin/LLM-Gateway?rev=9cc821a2220fe143afcea8c613c551318c637622#9cc821a2220fe143afcea8c613c551318c637622" }
 dependencies = [
     { name = "anthropic" },
     { name = "fastapi" },
