@@ -1,0 +1,58 @@
+[project]
+name = "docvault-rag"
+version = "0.1.0"
+description = "Retrieval-augmented generation over DocVault: PDF-aware ingestion, chunking strategies, pgvector + BM25 hybrid search, reranking, query rewriting, cited answers and measured retrieval evals."
+readme = "README.md"
+authors = [{ name = "mobinghaderin" }]
+requires-python = ">=3.12"
+dependencies = [
+    "asyncpg>=0.32.0",
+    "fastapi>=0.168.1",
+    "httpx>=0.29.0",
+    "llm-gateway",
+    "numpy>=2.5.0",
+    "pgvector>=0.5.1",
+    "pydantic-settings>=2.16.4",
+    "pypdf>=7.4.0",
+    "python-multipart>=0.0.34",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[project.optional-dependencies]
+# Local ONNX embedding and cross-encoder models (no API key; weights download on first use).
+local = ["fastembed>=0.10.0"]
+
+[project.scripts]
+docvault-rag = "docvault_rag.cli:main"
+
+[tool.uv.sources]
+# Project 3: provider-agnostic LLM gateway, used as a library for rewriting and answering.
+llm-gateway = { git = "https://github.com/mobinghaderin/LLM-Gateway", rev = "55521112268d9fe521890f304ab6d6a77c2d1072" }
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "asgi-lifespan>=2.1.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]

@@ -1,0 +1,75 @@
+# Full stack: DocVault API (Project 1) with its Postgres, and DocVault RAG with a
+# pgvector Postgres of its own.
+#   docker compose up --build -d --wait rag
+# Without an LLM key in .env, search works fully and /v1/ask answers in offline echo mode.
+services:
+  # ---- DocVault (system of record, identity) ------------------------------------------
+  docvault-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: docvault
+      POSTGRES_USER: docvault
+      POSTGRES_PASSWORD: docvault
+    volumes: [docvault-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docvault -d docvault"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  docvault-migrate:
+    build: &docvault-build https://github.com/mobinghaderin/DocVault-API.git#main
+    command: ["docvault-migrate"]
+    environment: &docvault-env
+      DATABASE_URL: postgresql://docvault_app:docvault_app@docvault-db:5432/docvault
+      MIGRATION_DATABASE_URL: postgresql://docvault:docvault@docvault-db:5432/docvault
+      ADMIN_TOKEN: ${DOCVAULT_ADMIN_TOKEN:-change-me}
+    depends_on:
+      docvault-db: { condition: service_healthy }
+
+  docvault:
+    build: *docvault-build
+    environment: *docvault-env
+    ports: ["8000:8000"]
+    depends_on:
+      docvault-migrate: { condition: service_completed_successfully }
+
+  # ---- RAG ----------------------------------------------------------------------------
+  rag-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: docvault_rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: rag
+    ports: ["5433:5432"]
+    volumes: [rag-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d docvault_rag"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  rag-migrate:
+    build: .
+    command: ["docvault-rag", "migrate"]
+    environment: &rag-env
+      DATABASE_URL: postgresql://rag_app:${RAG_APP_DB_PASSWORD:-rag_app}@rag-db:5432/docvault_rag
+      MIGRATION_DATABASE_URL: postgresql://rag:rag@rag-db:5432/docvault_rag
+      DOCVAULT_URL: http://docvault:8000
+    depends_on:
+      rag-db: { condition: service_healthy }
+
+  rag:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment: *rag-env
+    ports: ["8090:8090"]
+    depends_on:
+      rag-migrate: { condition: service_completed_successfully }
+      docvault: { condition: service_healthy }
+
+volumes:
+  docvault-data:
+  rag-data:

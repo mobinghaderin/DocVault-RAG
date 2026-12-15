@@ -1,0 +1,59 @@
+# Retrieval benchmark on BEIR SciFact with the real local models (bge-small embeddings,
+# MiniLM cross-encoder). Query-rewriting runs are added when an LLM key secret is set.
+name: Retrieval eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      chunking:
+        description: Chunking strategies to compare (comma-separated)
+        default: structure,recursive,fixed,semantic
+      max_queries:
+        description: Limit queries (empty = all 300)
+        default: ""
+  push:
+    branches: [main]
+    paths: ["src/docvault_rag/**", "uv.lock", ".github/workflows/eval.yml"]
+
+jobs:
+  scifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: docvault_rag
+          POSTGRES_USER: rag
+          POSTGRES_PASSWORD: rag
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rag -d docvault_rag"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      CHUNKING: ${{ inputs.chunking || 'structure,recursive,fixed,semantic' }}
+      MAX_QUERIES: ${{ inputs.max_queries }}
+      FASTEMBED_CACHE_PATH: .data/models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra local
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .data
+          key: eval-data-v1
+      - run: uv run docvault-rag migrate
+      - name: Run benchmark
+        # Inputs are passed through env, never interpolated into the script.
+        run: |
+          args=(--dataset scifact --chunking "$CHUNKING" --out evals/results)
+          if [ -n "$MAX_QUERIES" ]; then args+=(--max-queries "$MAX_QUERIES"); fi
+          uv run docvault-rag eval "${args[@]}"
+      - run: cat evals/results/scifact.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scifact-results
+          path: evals/results/
